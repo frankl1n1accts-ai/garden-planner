@@ -1,0 +1,953 @@
+import React, { useEffect, useMemo, useState } from "react";
+
+const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const pages = [
+  { key: "home", icon: "🏡", title: "Master Navigation" },
+  { key: "dashboard", icon: "📊", title: "Executive Dashboard" },
+  { key: "beds", icon: "🪴", title: "Bed Setup" },
+  { key: "fit", icon: "📐", title: "Fit Analysis" },
+  { key: "plants", icon: "🌿", title: "Plants" },
+  { key: "layout", icon: "🗺️", title: "Visual Layout" },
+  { key: "watering", icon: "💧", title: "Watering" },
+  { key: "harvest", icon: "🥕", title: "Harvest" },
+  { key: "pruning", icon: "✂️", title: "Pruning" },
+  { key: "fertilizing", icon: "🧪", title: "Fertilizing" },
+  { key: "yard", icon: "📍", title: "Yard Plat" },
+  { key: "logs", icon: "📓", title: "Logs" }
+];
+
+const pestDiseaseLibrary = {
+  "Aphids": {
+    symptoms: "Clusters of small soft-bodied insects; curled or sticky leaves; ants may be present.",
+    actions: "Spray with a firm stream of water, remove badly infested tips, encourage lady beetles/lacewings, and use insecticidal soap if needed. Recheck in 2-3 days."
+  },
+  "Powdery mildew": {
+    symptoms: "White powdery coating on leaves, often during humid weather and poor air movement.",
+    actions: "Remove badly affected leaves, improve airflow, avoid overhead watering, water early, and consider an approved fungicide if spreading."
+  },
+  "Blossom-end rot": {
+    symptoms: "Dark sunken rot on blossom end of tomatoes, peppers, squash, or similar fruiting crops.",
+    actions: "Keep soil moisture consistent, mulch, avoid heavy nitrogen, avoid root disturbance, and check soil pH/calcium availability. Do not simply add calcium unless soil test suggests it."
+  },
+  "Slugs": {
+    symptoms: "Ragged holes in leaves; slime trails; damage often worse overnight or in damp shade.",
+    actions: "Hand-pick at dusk, reduce hiding places, water in morning, use boards/traps, and consider iron phosphate slug bait if pressure remains high."
+  },
+  "Cucumber beetles": {
+    symptoms: "Yellow/black striped or spotted beetles; chewed cucurbit leaves; possible bacterial wilt risk.",
+    actions: "Hand-pick early, use row cover before flowering, remove heavily affected leaves, monitor for wilt, and avoid planting cucurbits in the same spot next year."
+  },
+  "Flea beetles": {
+    symptoms: "Tiny jumping beetles and many small shot-holes in leaves, common on brassicas, eggplant, radish, and young seedlings.",
+    actions: "Use row cover on young plants, keep seedlings vigorous, mulch, remove weeds, and consider sticky traps or approved organic controls if severe."
+  },
+  "Leaf spot": {
+    symptoms: "Brown, black, tan, or yellow-edged spots on leaves; may spread in wet weather.",
+    actions: "Remove affected leaves, avoid overhead watering, improve airflow, clean tools, avoid working plants when wet, and rotate crops next season."
+  },
+  "Wilting": {
+    symptoms: "Drooping leaves or stems; may be from underwatering, overwatering, heat stress, root damage, or disease.",
+    actions: "Check soil moisture 2-4 inches deep, water deeply if dry, inspect roots/stems for damage, shade temporarily during heat, and isolate/remove plants if wilt is sudden and disease-like."
+  },
+  "Yellow leaves": {
+    symptoms: "Leaves turning pale yellow; may indicate watering issues, nutrient deficiency, root stress, pests, or normal aging.",
+    actions: "Check moisture, inspect undersides for pests, confirm drainage, apply balanced fertilizer only if plant is actively growing, and remove only fully yellow lower leaves."
+  }
+};
+
+const pestDiseaseOptions = ["", ...Object.keys(pestDiseaseLibrary)];
+
+const bedTypes = {
+  trellised: { label: "Type 1: 4x8 raised bed, lattice east/west, 16 ropes", length: 8, width: 4, positions: 16, mode: "area" },
+  raised: { label: "Type 2: 4x8 raised bed, no support", length: 8, width: 4, positions: 0, mode: "area" },
+  pvc: { label: "Type 3: 8 ft x 4 in PVC tower, 12 positions", length: 8, width: 0.33, positions: 12, mode: "positions" },
+  ground: { label: "Type 4: in-ground bed", length: 10, width: 4, positions: 0, mode: "area" }
+};
+
+const plantNames = [
+  "Hens and Chicks", "Stonecrop", "Ice Plant", "English Lavender", "Geranium", "Mums", "Giant White Daffodils", "Lily", "Hosta", "Indian Lily", "Crown Tulip", "Allium Gladiator", "Pachysandra", "Bleeding Heart", "Sunflowers", "Lupine", "Mini Pumpkins - Hooligan", "Radish", "Carrots", "Basil", "Peas", "Rhubarb", "Azaleas", "Strawberry", "Black-Eyed Susans", "Creeping Myrtle", "Elderberry", "Blue Spruce", "Sugar Maple", "Dwarf Bush Honeysuckle", "Solomon’s Seal", "Green Beans", "Spotted Dead Nettle", "Marigolds", "Begonias", "Impatiens", "Bacopa", "Climbing Roses", "Hydrangea", "Peonies", "Daylilies", "Cordyline", "Lettuce", "Potatoes", "Onions", "Bell Peppers", "Cucumbers", "Zucchini", "Blueberry - Polaris", "Blueberry - Northblue", "Coneflowers", "Mini Pumpkins - Bumpkin", "Mini Pumpkins - Gooligan"
+];
+
+const STORAGE_KEY = "garden-planner-persistent-state-v1";
+
+function loadSavedState() {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function extractWateringZonesFromBeds(beds) {
+  return Array.from(new Set((beds || []).map((bed) => bed.zone).filter(Boolean))).sort();
+}
+
+function countAssignments(plants) {
+  return (plants || []).reduce((sum, plant) => sum + ((plant.assignments || []).length), 0);
+}
+
+function countHealthObservations(plants) {
+  return (plants || []).reduce((sum, plant) => {
+    return sum + (plant.assignments || []).reduce((assignmentSum, assignment) => {
+      return assignmentSum + (assignment.individuals || []).filter((individual) => individual.status || individual.note || individual.observed).length;
+    }, 0);
+  }, 0);
+}
+
+function countFertilizationRecords(plants) {
+  return (plants || []).filter((plant) => plant.fertilizer || plant.fertilizeEvery || plant.lastFertilized).length;
+}
+
+function buildPersistentSnapshot({ page, zone, beds, plants, logs, yardPlatImage = "", yardBedPositions = {} }) {
+  const safeBeds = Array.isArray(beds) ? beds : [];
+  const safePlants = Array.isArray(plants) ? plants : [];
+  const safeLogs = Array.isArray(logs) ? logs : [];
+  const safeYardPositions = yardBedPositions && typeof yardBedPositions === "object" ? yardBedPositions : {};
+  const wateringZones = extractWateringZonesFromBeds(safeBeds);
+  return {
+    version: "garden-planner-persistent-state-v2",
+    savedAt: new Date().toISOString(),
+    page: page || "home",
+    zone: zone || "5b",
+    beds: safeBeds,
+    plants: safePlants,
+    assignments: safePlants.flatMap((plant) => (plant.assignments || []).map((assignment) => ({ plantId: plant.id, plantName: plant.name, ...assignment }))),
+    logs: safeLogs,
+    yardPlatImage: typeof yardPlatImage === "string" ? yardPlatImage : "",
+    yardBedPositions: safeYardPositions,
+    healthObservations: safePlants.flatMap((plant) => (plant.assignments || []).flatMap((assignment) => (assignment.individuals || []).map((individual) => ({ plantId: plant.id, plantName: plant.name, assignmentId: assignment.id, bed: assignment.bed, ...individual })))),
+    fertilizationRecords: safePlants.map((plant) => ({ plantId: plant.id, plantName: plant.name, fertilizer: plant.fertilizer, fertilizeEvery: plant.fertilizeEvery, lastFertilized: plant.lastFertilized })),
+    wateringZones,
+    counts: {
+      beds: safeBeds.length,
+      plants: safePlants.length,
+      assignments: countAssignments(safePlants),
+      logs: safeLogs.length,
+      healthObservations: countHealthObservations(safePlants),
+      fertilizationRecords: countFertilizationRecords(safePlants),
+      wateringZones: wateringZones.length,
+      yardPlacements: Object.keys(safeYardPositions).length
+    }
+  };
+}
+
+function saveStateSnapshot(snapshot) {
+  if (typeof window === "undefined") return false;
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  return true;
+}
+
+const savedStateAtStartup = loadSavedState();
+
+const defaultBeds = [
+  { id: makeId(), name: "Bed 1", type: "trellised", length: 8, width: 4, positions: 16, sun: "Full sun", zone: "Zone A - Trellised crops" },
+  { id: makeId(), name: "Bed 2", type: "trellised", length: 8, width: 4, positions: 16, sun: "Full sun", zone: "Zone A - Trellised crops" },
+  { id: makeId(), name: "Bed 3", type: "raised", length: 8, width: 4, positions: 0, sun: "Full sun", zone: "Zone B - Fruiting crops" },
+  { id: makeId(), name: "Bed 4", type: "raised", length: 8, width: 4, positions: 0, sun: "Full sun", zone: "Zone B - Fruiting crops" },
+  { id: makeId(), name: "PVC Tower 1", type: "pvc", length: 8, width: 0.33, positions: 12, sun: "Full sun", zone: "Zone C - PVC towers" }
+];
+
+function Button({ children, variant = "default", className = "", ...props }) {
+  const style = variant === "outline" ? "border border-slate-300 bg-white text-slate-900" : "bg-slate-900 text-white";
+  return <button className={`rounded-xl px-3 py-2 text-sm font-medium hover:opacity-90 ${style} ${className}`} {...props}>{children}</button>;
+}
+
+function Card({ children, className = "" }) {
+  return <div className={`rounded-3xl border border-slate-200 bg-white shadow-sm ${className}`}>{children}</div>;
+}
+
+function CardBody({ children, className = "" }) {
+  return <div className={`p-5 ${className}`}>{children}</div>;
+}
+
+function Field({ label, children }) {
+  return <label className="block"><span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>{children}</label>;
+}
+
+function spacingFor(name) {
+  const text = String(name || "").toLowerCase();
+  if (text.includes("pumpkin")) return 72;
+  if (text.includes("zucchini")) return 36;
+  if (text.includes("cucumber") || text.includes("pepper")) return 18;
+  if (text.includes("radish") || text.includes("carrot") || text.includes("onion")) return 3;
+  if (text.includes("tree") || text.includes("maple") || text.includes("spruce")) return 180;
+  return 12;
+}
+
+function waterFor(name) {
+  const text = String(name || "").toLowerCase();
+  if (text.includes("lavender") || text.includes("stonecrop") || text.includes("hens")) return "Low";
+  if (text.includes("cucumber") || text.includes("zucchini") || text.includes("pumpkin") || text.includes("lettuce") || text.includes("blueberry")) return "High";
+  return "Medium";
+}
+
+function daysFor(name) {
+  const text = String(name || "").toLowerCase();
+  if (text.includes("radish")) return 25;
+  if (text.includes("lettuce")) return 35;
+  if (text.includes("zucchini")) return 50;
+  if (text.includes("cucumber")) return 60;
+  if (text.includes("pepper")) return 75;
+  if (text.includes("pumpkin")) return 95;
+  return 90;
+}
+
+function makePlant(name) {
+  const water = waterFor(name);
+  return {
+    id: makeId(),
+    name,
+    planned: 0,
+    spacing: spacingFor(name),
+    rowSpacing: spacingFor(name),
+    water,
+    days: daysFor(name),
+    planted: "",
+    fertilizer: water === "Low" ? "Light compost" : "Balanced fertilizer",
+    fertilizeEvery: water === "Low" ? 0 : 21,
+    lastFertilized: "",
+    pruneEvery: /Peas|Beans|Cucumbers|Roses/i.test(name) ? 14 : 0,
+    assignments: [],
+    notes: "Imported from Plants worksheet"
+  };
+}
+
+function makeIndividual(index) {
+  return { id: makeId(), label: `Plant ${index + 1}`.slice(0, 10), location: `Position ${index + 1}`, status: "Not observed", note: "", observed: "" };
+}
+
+function normalizeIndividuals(assignment) {
+  const quantity = Math.max(0, Number(assignment.quantity || 0));
+  const existing = Array.isArray(assignment.individuals) ? assignment.individuals : [];
+  const people = existing.slice(0, quantity).map((item, index) => ({
+    id: item.id || makeId(),
+    label: String(item.label || `Plant ${index + 1}`).slice(0, 10),
+    location: item.location || `Position ${index + 1}`,
+    status: item.status || "Not observed",
+    note: item.note || "",
+    observed: item.observed || ""
+  }));
+  while (people.length < quantity) people.push(makeIndividual(people.length));
+  return people;
+}
+
+function addDays(dateText, days) {
+  if (!dateText || !days) return "";
+  const date = new Date(`${dateText}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "";
+  date.setDate(date.getDate() + Number(days));
+  return date.toISOString().slice(0, 10);
+}
+
+function showDate(dateText) {
+  if (!dateText) return "Not set";
+  const date = new Date(`${dateText}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "Not set";
+  return date.toLocaleDateString();
+}
+
+function csvEscape(value) {
+  const text = String(value ?? "");
+  const quote = String.fromCharCode(34);
+  const lineFeed = String.fromCharCode(10);
+  const carriageReturn = String.fromCharCode(13);
+  if (text.includes(",") || text.includes(lineFeed) || text.includes(carriageReturn) || text.includes(quote)) {
+    return quote + text.split(quote).join(quote + quote) + quote;
+  }
+  return text;
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  const source = String(text || "");
+  const quote = String.fromCharCode(34);
+  const lineFeed = String.fromCharCode(10);
+  const carriageReturn = String.fromCharCode(13);
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === quote && quoted && next === quote) {
+      cell += quote;
+      i += 1;
+    } else if (ch === quote) {
+      quoted = !quoted;
+    } else if (ch === "," && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if ((ch === lineFeed || ch === carriageReturn) && !quoted) {
+      if (ch === carriageReturn && next === lineFeed) i += 1;
+      row.push(cell);
+      if (row.some((value) => value !== "")) rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some((value) => value !== "")) rows.push(row);
+  return rows;
+}
+
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const element = document.createElement("a");
+  element.href = url;
+  element.download = filename;
+  document.body.appendChild(element);
+  element.click();
+  element.remove();
+  return { filename, url, message: "Saved by your browser to Downloads or its configured download folder." };
+}
+
+function safeHtml(value) {
+  return String(value ?? "")
+    .split("&").join("&amp;")
+    .split("<").join("&lt;")
+    .split(">").join("&gt;")
+    .split('"').join("&quot;")
+    .split("'").join("&#039;");
+}
+
+function plantNameIncludes(plant, terms) {
+  const text = String(plant?.name || "").toLowerCase();
+  return terms.some((term) => text.includes(term));
+}
+
+function plantPrefersShade(plant) {
+  return plantNameIncludes(plant, ["hosta", "pachysandra", "bleeding heart", "creeping myrtle", "solomon", "dead nettle", "impatiens"]);
+}
+
+function plantPrefersFullSun(plant) {
+  return plantNameIncludes(plant, ["tomato", "pepper", "eggplant", "potato", "cucumber", "zucchini", "pumpkin", "sunflower", "basil", "lavender", "blueberry", "carrot", "radish", "onion", "bean", "pea"]);
+}
+
+function isPotato(plant) {
+  return plantNameIncludes(plant, ["potato"]);
+}
+
+function isTomatoPepperEggplant(plant) {
+  return plantNameIncludes(plant, ["tomato", "pepper", "eggplant"]);
+}
+
+function isOnion(plant) {
+  return plantNameIncludes(plant, ["onion"]);
+}
+
+function isPeaOrBean(plant) {
+  return plantNameIncludes(plant, ["pea", "bean"]);
+}
+
+function isLargeSprawler(plant) {
+  return plantNameIncludes(plant, ["pumpkin", "zucchini"]);
+}
+
+function buildCompatibilityWarnings(bedStats) {
+  const warnings = [];
+  bedStats.forEach((bed) => {
+    const assigned = bed.assignedPlants || [];
+    const bedSun = String(bed.sun || "").toLowerCase();
+    const hasPotatoes = assigned.some(isPotato);
+    const hasTomatoPepperEggplant = assigned.some(isTomatoPepperEggplant);
+    const hasOnions = assigned.some(isOnion);
+    const hasPeasOrBeans = assigned.some(isPeaOrBean);
+    const highWater = assigned.filter((plant) => plant.water === "High");
+    const lowWater = assigned.filter((plant) => plant.water === "Low");
+
+    if (hasPotatoes && hasTomatoPepperEggplant) warnings.push({ severity: "High", category: "Crop rotation / disease", bed: bed.name, title: `${bed.name}: potatoes are too close to tomatoes/peppers/eggplant`, detail: "Potatoes and other nightshades can share disease pressure. Separate potatoes from tomatoes, peppers, and eggplant when possible." });
+    if (hasOnions && hasPeasOrBeans) warnings.push({ severity: "Medium", category: "Companion planting", bed: bed.name, title: `${bed.name}: onions are near peas/beans`, detail: "Alliums such as onions are commonly kept away from legumes such as peas and beans. Consider moving one group to another bed." });
+    assigned.filter(isLargeSprawler).forEach((plant) => { if (bed.type !== "ground" || bed.pct > 75 || plant.assignmentQuantity > 1) warnings.push({ severity: "High", category: "Overcrowding", bed: bed.name, title: `${bed.name}: ${plant.name} may overcrowd the bed`, detail: "Pumpkins and zucchini need substantial horizontal space. Consider in-ground planting, edge placement, or moving outside the raised bed footprint." }); });
+    assigned.filter(plantPrefersShade).forEach((plant) => { if (bedSun.includes("full sun")) warnings.push({ severity: "Medium", category: "Sun exposure", bed: bed.name, title: `${bed.name}: shade plant assigned to full sun`, detail: `${plant.name} generally prefers shade or part shade. Consider moving it to a shaded bed or protecting it from afternoon sun.` }); });
+    assigned.filter(plantPrefersFullSun).forEach((plant) => { if (bedSun === "shade" || bedSun.includes("part shade") || bedSun.includes("dappled")) warnings.push({ severity: "Medium", category: "Sun exposure", bed: bed.name, title: `${bed.name}: full-sun crop assigned to shade`, detail: `${plant.name} generally performs best in full sun. Expect lower vigor or yield in shade.` }); });
+    if (highWater.length > 0 && lowWater.length > 0) warnings.push({ severity: "Medium", category: "Watering", bed: bed.name, title: `${bed.name}: high-water crops mixed with low-water plants`, detail: `High-water plants (${highWater.map((plant) => plant.name).join(", ")}) are grouped with low-water plants (${lowWater.map((plant) => plant.name).join(", ")}). Consider separate watering zones or different beds.` });
+  });
+  return warnings;
+}
+
+function cropTypeForPlant(plant) {
+  const text = String(plant?.name || "").toLowerCase();
+  if (["radish", "carrot", "potato", "onion"].some((term) => text.includes(term))) return "Root";
+  if (["pepper", "cucumber", "zucchini", "pumpkin", "tomato", "eggplant", "blueberry", "strawberry"].some((term) => text.includes(term))) return "Fruit";
+  if (["basil", "lettuce", "pea", "bean"].some((term) => text.includes(term))) return "Vegetable/Herb";
+  if (["marigold", "sunflower", "lily", "allium", "geranium", "mums", "rose", "peony", "coneflower", "begonia", "impatiens", "tulip", "daffodil", "lupine"].some((term) => text.includes(term))) return "Flower";
+  if (["hosta", "pachysandra", "myrtle", "dead nettle", "stonecrop", "hens", "ice plant"].some((term) => text.includes(term))) return "Groundcover/Foliage";
+  if (["spruce", "maple", "elderberry", "hydrangea", "azalea", "honeysuckle", "rhubarb"].some((term) => text.includes(term))) return "Shrub/Tree";
+  return "Other";
+}
+
+function plantIcon(plant) {
+  const text = String(plant?.name || "").toLowerCase();
+  if (text.includes("carrot")) return "🥕";
+  if (text.includes("radish")) return "🔴";
+  if (text.includes("potato")) return "🥔";
+  if (text.includes("onion")) return "🧅";
+  if (text.includes("pepper")) return "🫑";
+  if (text.includes("cucumber")) return "🥒";
+  if (text.includes("zucchini")) return "🥒";
+  if (text.includes("pumpkin")) return "🎃";
+  if (text.includes("tomato")) return "🍅";
+  if (text.includes("eggplant")) return "🍆";
+  if (text.includes("blueberry")) return "🫐";
+  if (text.includes("strawberry")) return "🍓";
+  if (text.includes("basil")) return "🌿";
+  if (text.includes("lettuce")) return "🥬";
+  if (text.includes("pea")) return "🫛";
+  if (text.includes("bean")) return "🫘";
+  if (text.includes("lavender")) return "🪻";
+  if (text.includes("marigold")) return "🏵️";
+  if (text.includes("sunflower")) return "🌻";
+  if (text.includes("rose")) return "🌹";
+  if (text.includes("tulip")) return "🌷";
+  if (text.includes("daffodil")) return "🌼";
+  if (text.includes("lily")) return "🌸";
+  if (text.includes("allium")) return "🟣";
+  if (text.includes("geranium") || text.includes("begonia") || text.includes("impatiens") || text.includes("mums") || text.includes("peony") || text.includes("coneflower") || text.includes("lupine")) return "🌺";
+  if (text.includes("hosta")) return "🍃";
+  if (text.includes("stonecrop") || text.includes("hens") || text.includes("ice plant")) return "🌵";
+  if (text.includes("pachysandra") || text.includes("myrtle") || text.includes("dead nettle")) return "☘️";
+  if (text.includes("spruce")) return "🌲";
+  if (text.includes("maple")) return "🍁";
+  if (text.includes("elderberry") || text.includes("hydrangea") || text.includes("azalea") || text.includes("honeysuckle") || text.includes("rhubarb")) return "🌳";
+  return "🌱";
+}
+
+function plantIconLabel(plant) {
+  return `${plantIcon(plant)} ${String(plant?.name || "Plant")}`;
+}
+
+function cropColorClass(plant) {
+  const type = cropTypeForPlant(plant);
+  if (type === "Root") return "bg-orange-100 border-orange-300 text-orange-900";
+  if (type === "Fruit") return "bg-rose-100 border-rose-300 text-rose-900";
+  if (type === "Vegetable/Herb") return "bg-emerald-100 border-emerald-300 text-emerald-900";
+  if (type === "Flower") return "bg-fuchsia-100 border-fuchsia-300 text-fuchsia-900";
+  if (type === "Groundcover/Foliage") return "bg-lime-100 border-lime-300 text-lime-900";
+  if (type === "Shrub/Tree") return "bg-teal-100 border-teal-300 text-teal-900";
+  return "bg-slate-100 border-slate-300 text-slate-900";
+}
+
+function healthColorClass(status) {
+  if (status === "Excellent" || status === "Good") return "bg-emerald-100 border-emerald-400 text-emerald-900";
+  if (status === "Not observed") return "bg-slate-100 border-slate-300 text-slate-900";
+  if (status === "Dead / remove" || status === "Disease issue" || status === "Pest issue") return "bg-red-100 border-red-400 text-red-900";
+  return "bg-amber-100 border-amber-400 text-amber-900";
+}
+
+function layoutChipClass(plant, individual, colorMode) {
+  return colorMode === "health" ? healthColorClass(individual?.status || "Not observed") : cropColorClass(plant);
+}
+
+function gridLocationLabel(row, col) {
+  return `Grid R${row + 1} C${col + 1}`;
+}
+
+function pvcLocationLabel(position) {
+  return `Pocket ${position}`;
+}
+
+function issueRecommendation(issue) {
+  const item = pestDiseaseLibrary[issue];
+  if (!item) return "";
+  return `Likely issue: ${issue}. Symptoms: ${item.symptoms} Suggested actions: ${item.actions}`;
+}
+
+export default function GardenPlannerTool() {
+  const [page, setPage] = useState(savedStateAtStartup?.page || "home");
+  const [zone, setZone] = useState(savedStateAtStartup?.zone || "5b");
+  const [beds, setBeds] = useState(Array.isArray(savedStateAtStartup?.beds) ? savedStateAtStartup.beds : defaultBeds);
+  const [plants, setPlants] = useState(Array.isArray(savedStateAtStartup?.plants) ? savedStateAtStartup.plants : plantNames.map(makePlant));
+  const [logs, setLogs] = useState(Array.isArray(savedStateAtStartup?.logs) ? savedStateAtStartup.logs : []);
+  const [status, setStatus] = useState(savedStateAtStartup ? "Loaded saved garden planner data from this browser." : "Ready");
+  const [lastDownload, setLastDownload] = useState(null);
+  const [newLog, setNewLog] = useState({ date: new Date().toISOString().slice(0, 10), plant: "", action: "Plant", issue: "", notes: "" });
+  const [yardPlatImage, setYardPlatImage] = useState(savedStateAtStartup?.yardPlatImage || "/plat.png");
+  const [yardBedPositions, setYardBedPositions] = useState(savedStateAtStartup?.yardBedPositions && typeof savedStateAtStartup.yardBedPositions === "object" ? savedStateAtStartup.yardBedPositions : {});
+  const [selectedYardBedId, setSelectedYardBedId] = useState(null);
+  // Yard plat background defaults to /plat.png from the app public folder.
+  const [layoutView, setLayoutView] = useState("individual");
+  const [layoutColorMode, setLayoutColorMode] = useState("crop");
+  const [selectedLayoutBedId, setSelectedLayoutBedId] = useState(null);
+  const [selectedPlantToPlace, setSelectedPlantToPlace] = useState(null);
+
+  function assignedQty(plant) {
+    return (plant.assignments || []).reduce((sum, assignment) => sum + Number(assignment.quantity || 0), 0);
+  }
+
+  function assignmentsText(plant) {
+    return (plant.assignments || []).length ? plant.assignments.map((assignment) => `${assignment.quantity || 0} in ${assignment.bed}`).join("; ") : "Unassigned";
+  }
+
+  const bedStats = useMemo(() => beds.map((bed) => {
+    const bedType = bedTypes[bed.type] || bedTypes.raised;
+    const assignedPlants = plants.flatMap((plant) => (plant.assignments || [])
+      .filter((assignment) => assignment.bed === bed.name && Number(assignment.quantity || 0) > 0)
+      .map((assignment) => ({ ...plant, assignmentId: assignment.id, assignmentQuantity: Number(assignment.quantity || 0), individuals: normalizeIndividuals(assignment) })));
+    const capacity = bedType.mode === "positions" ? Number(bed.positions || bedType.positions || 0) : Number(bed.length || 0) * Number(bed.width || 0);
+    const used = bedType.mode === "positions"
+      ? assignedPlants.reduce((sum, plant) => sum + plant.assignmentQuantity, 0)
+      : assignedPlants.reduce((sum, plant) => sum + (Number(plant.spacing || 0) / 12) * (Number(plant.rowSpacing || plant.spacing || 0) / 12) * plant.assignmentQuantity, 0);
+    return { ...bed, bedType, assignedPlants, capacity, used, pct: capacity ? Math.round((used / capacity) * 100) : 0, fits: used <= capacity };
+  }), [beds, plants]);
+
+  const watering = useMemo(() => {
+    const grouped = {};
+    beds.forEach((bed) => {
+      const key = bed.zone || "Unassigned";
+      if (!grouped[key]) grouped[key] = { name: key, beds: [], high: 0, medium: 0, low: 0 };
+      grouped[key].beds.push(bed.name);
+      plants.forEach((plant) => (plant.assignments || []).filter((assignment) => assignment.bed === bed.name).forEach((assignment) => {
+        if (plant.water === "High") grouped[key].high += Number(assignment.quantity || 0);
+        if (plant.water === "Medium") grouped[key].medium += Number(assignment.quantity || 0);
+        if (plant.water === "Low") grouped[key].low += Number(assignment.quantity || 0);
+      }));
+    });
+    return Object.values(grouped).map((item) => {
+      const level = item.high > 0 ? "High" : item.medium > 0 ? "Medium" : "Low";
+      const minutes = level === "High" ? 45 : level === "Medium" ? 30 : 20;
+      const frequency = level === "High" ? "Daily in heat / every 2 days mild" : level === "Medium" ? "Every 2-3 days" : "Every 3-5 days";
+      return { ...item, level, minutes, frequency };
+    });
+  }, [beds, plants]);
+
+  const harvest = useMemo(() => plants.flatMap((plant) => ((plant.assignments || []).length ? plant.assignments : [{ id: "none", bed: "Unassigned", quantity: 0 }]).map((assignment) => ({ id: `${plant.id}-${assignment.id}`, plant: plant.name, bed: assignment.bed, quantity: assignment.quantity, date: addDays(plant.planted, plant.days) }))), [plants]);
+  const pruning = useMemo(() => plants.filter((plant) => Number(plant.pruneEvery || 0) > 0).flatMap((plant) => ((plant.assignments || []).length ? plant.assignments : [{ id: "none", bed: "Unassigned", quantity: 0 }]).map((assignment) => ({ id: `${plant.id}-${assignment.id}`, plant: plant.name, bed: assignment.bed, quantity: assignment.quantity, date: addDays(plant.planted, plant.pruneEvery) }))), [plants]);
+  const fertilizing = useMemo(() => plants.filter((plant) => Number(plant.fertilizeEvery || 0) > 0).map((plant) => ({ id: plant.id, plant: plant.name, quantity: assignedQty(plant), date: addDays(plant.lastFertilized || plant.planted, plant.fertilizeEvery), fertilizer: plant.fertilizer })), [plants]);
+
+  const dashboard = useMemo(() => {
+    const individuals = plants.flatMap((plant) => (plant.assignments || []).flatMap((assignment) => normalizeIndividuals(assignment).map((individual) => ({ ...individual, plant: plant.name, bed: assignment.bed }))));
+    const healthIssues = individuals.filter((item) => item.status !== "Not observed" && item.status !== "Excellent" && item.status !== "Good");
+    const overfilled = bedStats.filter((bed) => !bed.fits);
+    const unassigned = plants.filter((plant) => Number(plant.planned || 0) > 0 && assignedQty(plant) === 0);
+    const compatibility = buildCompatibilityWarnings(bedStats);
+    const actions = [
+      ...overfilled.map((bed) => ({ severity: "High", title: `${bed.name} is over capacity`, detail: `${bed.pct}% used` })),
+      ...healthIssues.map((item) => ({ severity: "Medium", title: `${item.label} needs attention`, detail: `${item.plant} in ${item.bed}: ${item.status}` })),
+      ...unassigned.map((plant) => ({ severity: "Low", title: `${plant.name} is not assigned`, detail: `Planned quantity: ${plant.planned}` })),
+      ...compatibility.map((warning) => ({ severity: warning.severity, title: warning.title, detail: warning.detail }))
+    ];
+    return { individuals, healthIssues, overfilled, unassigned, compatibility, actions };
+  }, [plants, bedStats]);
+
+  const zones = useMemo(() => Array.from(new Set(beds.map((bed) => bed.zone).filter(Boolean))).sort(), [beds]);
+  const warnings = bedStats.filter((bed) => !bed.fits);
+  const compatibilityWarnings = useMemo(() => buildCompatibilityWarnings(bedStats), [bedStats]);
+  const sortedPlants = useMemo(() => [...plants].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base", numeric: true })), [plants]);
+  const currentPage = pages.find((item) => item.key === page) || pages[0];
+  const selectedLayoutBed = selectedLayoutBedId ? bedStats.find((bed) => bed.id === selectedLayoutBedId) : null;
+
+  useEffect(() => {
+    try {
+      saveStateSnapshot(buildPersistentSnapshot({ page, zone, beds, plants, logs, yardPlatImage, yardBedPositions }));
+    } catch {
+      setStatus("Auto-save failed. Browser storage may be disabled or full.");
+    }
+  }, [page, zone, beds, plants, logs, yardPlatImage, yardBedPositions]);
+
+  function saveNow() {
+    const snapshot = buildPersistentSnapshot({ page, zone, beds, plants, logs, yardPlatImage, yardBedPositions });
+    const ok = saveStateSnapshot(snapshot);
+    setStatus(ok ? `Saved to this browser: ${snapshot.counts.beds} beds, ${snapshot.counts.plants} plants, ${snapshot.counts.assignments} assignments, ${snapshot.counts.logs} logs, ${snapshot.counts.healthObservations} health observations, ${snapshot.counts.fertilizationRecords} fertilization records, and ${snapshot.counts.wateringZones} watering zones.` : "Save failed. Browser storage is unavailable.");
+  }
+
+  function loadSavedNow() {
+    const saved = loadSavedState();
+    if (!saved) {
+      setStatus("No saved garden planner data found in this browser.");
+      return;
+    }
+    setPage(saved.page || "home");
+    setZone(saved.zone || "5b");
+    setBeds(Array.isArray(saved.beds) ? saved.beds : defaultBeds);
+    setPlants(Array.isArray(saved.plants) ? saved.plants : plantNames.map(makePlant));
+    setLogs(Array.isArray(saved.logs) ? saved.logs : []);
+    setYardPlatImage(saved.yardPlatImage || "");
+    setYardBedPositions(saved.yardBedPositions || {});
+    const counts = saved.counts || buildPersistentSnapshot({ page: saved.page || "home", zone: saved.zone || "5b", beds: saved.beds || [], plants: saved.plants || [], logs: saved.logs || [], yardPlatImage: saved.yardPlatImage || "", yardBedPositions: saved.yardBedPositions || {} }).counts;
+    setStatus(`Loaded saved data from this browser: ${counts.beds} beds, ${counts.plants} plants, ${counts.assignments} assignments, ${counts.logs} logs, ${counts.healthObservations} health observations, ${counts.fertilizationRecords} fertilization records, and ${counts.wateringZones} watering zones.`);
+  }
+
+  function clearSavedData() {
+    if (typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY);
+    setStatus("Cleared saved browser data. Current on-screen data is unchanged until you reload or change it.");
+  }
+
+  function updateBed(bedId, field, value) {
+    const oldBed = beds.find((bed) => bed.id === bedId);
+    setBeds((list) => list.map((bed) => {
+      if (bed.id !== bedId) return bed;
+      if (field === "type") {
+        const bedType = bedTypes[value] || bedTypes.raised;
+        return { ...bed, type: value, length: bedType.length, width: bedType.width, positions: bedType.positions };
+      }
+      return { ...bed, [field]: value };
+    }));
+    if (field === "name" && oldBed) {
+      setPlants((list) => list.map((plant) => ({ ...plant, assignments: (plant.assignments || []).map((assignment) => assignment.bed === oldBed.name ? { ...assignment, bed: value } : assignment) })));
+    }
+  }
+
+  function updatePlant(plantId, field, value) {
+    setPlants((list) => list.map((plant) => plant.id === plantId ? { ...plant, [field]: value } : plant));
+  }
+
+  function addAssignment(plantId) {
+    setPlants((list) => list.map((plant) => plant.id === plantId ? { ...plant, assignments: [...(plant.assignments || []), { id: makeId(), bed: beds[0]?.name || "Bed 1", quantity: 1, individuals: [makeIndividual(0)] }] } : plant));
+  }
+
+  function updateAssignment(plantId, assignmentId, field, value) {
+    setPlants((list) => list.map((plant) => plant.id !== plantId ? plant : { ...plant, assignments: (plant.assignments || []).map((assignment) => {
+      if (assignment.id !== assignmentId) return assignment;
+      const next = { ...assignment, [field]: value };
+      return field === "quantity" ? { ...next, individuals: normalizeIndividuals(next) } : next;
+    }) }));
+  }
+
+  function removeAssignment(plantId, assignmentId) {
+    setPlants((list) => list.map((plant) => plant.id === plantId ? { ...plant, assignments: (plant.assignments || []).filter((assignment) => assignment.id !== assignmentId) } : plant));
+  }
+
+  function updateIndividual(plantId, assignmentId, individualId, field, value) {
+    setPlants((list) => list.map((plant) => plant.id !== plantId ? plant : { ...plant, assignments: (plant.assignments || []).map((assignment) => {
+      if (assignment.id !== assignmentId) return assignment;
+      return { ...assignment, individuals: normalizeIndividuals(assignment).map((individual) => {
+        if (individual.id !== individualId) return individual;
+        const updated = { ...individual, [field]: field === "label" ? String(value).slice(0, 10) : value };
+        if (field === "issue") {
+          updated.note = issueRecommendation(value) || updated.note;
+          updated.status = value ? "Watch" : updated.status;
+        }
+        if (["status", "note", "issue"].includes(field)) updated.observed = new Date().toISOString().slice(0, 10);
+        return updated;
+      }) };
+    }) }));
+  }
+
+  function placeIndividualPlant(payload, location) {
+    if (!payload?.plantId || !payload?.assignmentId || !payload?.individualId) {
+      setStatus("Placement failed: select or drag a valid plant chip first.");
+      return;
+    }
+    updateIndividual(payload.plantId, payload.assignmentId, payload.individualId, "location", location);
+    setSelectedPlantToPlace(null);
+    setStatus(`Moved ${payload.label || "plant"} to ${location}.`);
+  }
+
+  function handleLayoutDrop(event, location) {
+    event.preventDefault();
+    try {
+      const raw = event.dataTransfer.getData("application/json") || event.dataTransfer.getData("text/plain");
+      const payload = JSON.parse(raw);
+      placeIndividualPlant(payload, location);
+    } catch {
+      setStatus("Drag/drop placement failed. Try clicking a plant chip, then clicking the target box.");
+    }
+  }
+
+  function handleGridClick(location) {
+    if (selectedPlantToPlace) {
+      placeIndividualPlant(selectedPlantToPlace, location);
+    }
+  }
+
+  function handleGridDragOver(event) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  }
+
+  function dragPayload(plant, assignmentId, individual) {
+    return JSON.stringify({ plantId: plant.id, assignmentId, individualId: individual.id, label: individual.label || plant.name });
+  }
+
+  function startPlantDrag(event, plant, assignmentId, individual) {
+    const payload = dragPayload(plant, assignmentId, individual);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/json", payload);
+    event.dataTransfer.setData("text/plain", payload);
+    setSelectedPlantToPlace(JSON.parse(payload));
+  }
+
+  function resetYardPlatBackground() {
+    setYardPlatImage("/plat.png");
+    setStatus("Reset yard plat background to /plat.png.");
+  }
+
+  function placeBedOnYard(bedId, x, y) {
+    setYardBedPositions((positions) => ({ ...positions, [bedId]: { x, y } }));
+    setSelectedYardBedId(null);
+    const bed = beds.find((item) => item.id === bedId);
+    setStatus(`Placed ${bed?.name || "bed"} on yard plat.`);
+  }
+
+  function getYardClickPosition(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / rect.width) * 1000) / 10));
+    const y = Math.max(0, Math.min(100, Math.round(((event.clientY - rect.top) / rect.height) * 1000) / 10));
+    return { x, y };
+  }
+
+  function handleYardClick(event) {
+    if (!selectedYardBedId) return;
+    const { x, y } = getYardClickPosition(event);
+    placeBedOnYard(selectedYardBedId, x, y);
+  }
+
+  function handleYardDrop(event) {
+    event.preventDefault();
+    try {
+      const bedId = event.dataTransfer.getData("text/plain");
+      if (!bedId) return;
+      const { x, y } = getYardClickPosition(event);
+      placeBedOnYard(bedId, x, y);
+    } catch {
+      setStatus("Could not place bed on yard plat.");
+    }
+  }
+
+  function clearYardPlat() {
+    setYardBedPositions({});
+    setSelectedYardBedId(null);
+    setYardPlatImage("/plat.png");
+    setStatus("Cleared bed placements and reset yard plat background to /plat.png.");
+  }
+
+  function exportBackup() {
+    const data = { metadata: { zone, generatedAt: new Date().toISOString() }, beds, plants, logs, yardPlatImage, yardBedPositions };
+    const rows = [["recordType", "id", "name", "dataJson"], ["completeSnapshot", "completeSnapshot", "Complete Snapshot", JSON.stringify(data)]];
+    const csv = rows.map((row) => row.map(csvEscape).join(",")).join(String.fromCharCode(10));
+    const result = downloadFile("garden-planner-complete-backup.csv", String.fromCharCode(65279) + csv, "text/csv;charset=utf-8;");
+    setLastDownload(result);
+    setStatus(`Exported complete backup. File: ${result.filename}. ${result.message}`);
+  }
+
+  function exportSummary() {
+    const rows = [["Plant", "Planned", "Assigned", "Assignments", "Water", "Spacing", "Planted", "Fertilizer", "Notes"], ...plants.map((plant) => [plant.name, plant.planned, assignedQty(plant), assignmentsText(plant), plant.water, plant.spacing, plant.planted, plant.fertilizer, plant.notes])];
+    const csv = rows.map((row) => row.map(csvEscape).join(",")).join(String.fromCharCode(10));
+    const result = downloadFile("garden-planner-plant-summary.csv", String.fromCharCode(65279) + csv, "text/csv;charset=utf-8;");
+    setLastDownload(result);
+    setStatus(`Exported plant summary. File: ${result.filename}. ${result.message}`);
+  }
+
+  function importBackup(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const raw = String(reader.result || "");
+        const clean = raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+        const rows = parseCsv(clean);
+        const header = rows[0] || [];
+        const recordTypeIndex = header.indexOf("recordType");
+        const dataJsonIndex = header.indexOf("dataJson");
+        if (recordTypeIndex < 0 || dataJsonIndex < 0) throw new Error("Missing recordType or dataJson column.");
+        let snapshot = null;
+        rows.slice(1).forEach((row) => {
+          if (row[recordTypeIndex] === "completeSnapshot") snapshot = JSON.parse(row[dataJsonIndex]);
+        });
+        if (!snapshot) throw new Error("No completeSnapshot record found.");
+        setBeds(Array.isArray(snapshot.beds) ? snapshot.beds : defaultBeds);
+        setPlants(Array.isArray(snapshot.plants) ? snapshot.plants : plantNames.map(makePlant));
+        setLogs(Array.isArray(snapshot.logs) ? snapshot.logs : []);
+        setYardPlatImage(snapshot.yardPlatImage || "");
+        setYardBedPositions(snapshot.yardBedPositions && typeof snapshot.yardBedPositions === "object" ? snapshot.yardBedPositions : {});
+        setZone(snapshot.metadata?.zone || "5b");
+        setStatus(`Imported ${file.name}.`);
+      } catch (error) {
+        setStatus(`Import failed: ${error.message}`);
+      } finally {
+        event.target.value = "";
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function generateReport() {
+    const reportRows = plants.map((plant) => `<tr><td>${safeHtml(plant.name)}</td><td>${safeHtml(plant.planned)}</td><td>${safeHtml(assignedQty(plant))}</td><td>${safeHtml(assignmentsText(plant))}</td></tr>`).join("");
+    const content = `<!doctype html><html><head><meta charset="utf-8"><title>Garden Planner Report</title><style>body{font-family:Arial;margin:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left}th{background:#eee}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print / Save as PDF</button><h1>Garden Planner Report</h1><p>Zone: ${safeHtml(zone)} | Beds: ${beds.length} | Plants: ${plants.length} | Yard placements: ${Object.keys(yardBedPositions).length}</p><h2>Yard Macro Placement</h2><table><thead><tr><th>Bed</th><th>X %</th><th>Y %</th></tr></thead><tbody>${beds.map((bed) => `<tr><td>${safeHtml(bed.name)}</td><td>${safeHtml(yardBedPositions[bed.id]?.x ?? "Not placed")}</td><td>${safeHtml(yardBedPositions[bed.id]?.y ?? "Not placed")}</td></tr>`).join("")}</tbody></table><h2>Plants</h2><table><thead><tr><th>Plant</th><th>Planned</th><th>Assigned</th><th>Assignments</th></tr></thead><tbody>${reportRows}</tbody></table></body></html>`;
+    const result = downloadFile("garden-planner-report.html", content, "text/html;charset=utf-8;");
+    setLastDownload(result);
+    const win = window.open("", "_blank");
+    if (win) {
+      win.document.open();
+      win.document.write(content);
+      win.document.close();
+    }
+    setStatus(`Generated report. File: ${result.filename}. ${result.message}`);
+  }
+
+  function addLog() {
+    if (!newLog.plant.trim()) return;
+    setLogs((list) => [{ id: makeId(), ...newLog }, ...list]);
+    setNewLog({ date: new Date().toISOString().slice(0, 10), plant: "", action: "Plant", issue: "", notes: "" });
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 text-slate-900 md:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <Card><CardBody>
+          <div className="flex flex-col gap-5">
+            <div className="min-w-0">
+              <h1 className="text-3xl font-bold">🌱 Garden Planner</h1>
+              <p className="mt-1 max-w-3xl text-sm text-slate-600">Plan beds, assign plants, manage watering, track health issues, log garden activity, and export backups or reports.</p>
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Garden Zone</p>
+                <select value={zone} onChange={(event) => setZone(event.target.value)} className="w-full rounded-xl border bg-white px-3 py-2">
+                  <option>5a</option><option>5b</option><option>6a</option><option>6b</option>
+                </select>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Save</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={saveNow}>Save Now</Button>
+                  <Button onClick={loadSavedNow}>Load Saved</Button>
+                  <Button variant="outline" onClick={clearSavedData}>Clear</Button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Export / Report</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={exportSummary}>Plant CSV</Button>
+                  <Button onClick={exportBackup}>Backup CSV</Button>
+                  <Button variant="outline" onClick={generateReport}>Report</Button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Import</p>
+                <label className="inline-flex cursor-pointer rounded-xl border bg-white px-3 py-2 text-sm font-medium hover:bg-slate-100">
+                  Import Backup CSV
+                  <input type="file" accept=".csv,text/csv" onChange={importBackup} className="hidden" />
+                </label>
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-sm text-slate-600">Status: {status}</p>
+          {lastDownload?.url && <a className="text-sm font-semibold text-blue-700 underline" href={lastDownload.url} download={lastDownload.filename}>Download again: {lastDownload.filename}</a>}
+        </CardBody></Card>
+
+        <Card><CardBody className="p-4"><div className="flex flex-wrap gap-2">{pages.map((item) => <button key={item.key} onClick={() => setPage(item.key)} className={`rounded-full px-3 py-2 text-sm font-medium ${page === item.key ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}>{item.icon} {item.title}</button>)}</div></CardBody></Card>
+
+        <div className="grid gap-4 md:grid-cols-5"><Card><CardBody><p className="text-sm text-slate-500">Current page</p><p className="text-2xl font-bold">{currentPage.icon} {currentPage.title}</p></CardBody></Card><Card><CardBody><p className="text-sm text-slate-500">Beds</p><p className="text-2xl font-bold">{beds.length}</p></CardBody></Card><Card><CardBody><p className="text-sm text-slate-500">Plants</p><p className="text-2xl font-bold">{plants.length}</p></CardBody></Card><Card><CardBody><p className="text-sm text-slate-500">Fit warnings</p><p className="text-2xl font-bold">{warnings.length}</p></CardBody></Card><Card><CardBody><p className="text-sm text-slate-500">Compatibility warnings</p><p className="text-2xl font-bold">{compatibilityWarnings.length}</p></CardBody></Card></div>
+
+        {page === "home" && <Card><CardBody><h2 className="text-2xl font-bold">Master Navigation</h2><div className="mt-4 grid gap-3 md:grid-cols-3">{pages.filter((item) => item.key !== "home").map((item) => <button key={item.key} onClick={() => setPage(item.key)} className="rounded-2xl border bg-white p-4 text-left hover:shadow"><div className="text-3xl">{item.icon}</div><p className="font-semibold">{item.title}</p></button>)}</div></CardBody></Card>}
+
+        {page === "dashboard" && <Card><CardBody><h2 className="text-2xl font-bold">📊 Executive Dashboard</h2><div className="mt-4 grid gap-3 md:grid-cols-4"><div className="rounded-2xl bg-red-50 p-3"><b>{dashboard.healthIssues.length}</b><p>Health issues</p></div><div className="rounded-2xl bg-amber-50 p-3"><b>{dashboard.overfilled.length}</b><p>Overfilled beds</p></div><div className="rounded-2xl bg-slate-100 p-3"><b>{dashboard.unassigned.length}</b><p>Unassigned planned plants</p></div><div className="rounded-2xl bg-orange-50 p-3"><b>{compatibilityWarnings.length}</b><p>Compatibility warnings</p></div></div><div className="mt-4 space-y-2">{dashboard.actions.map((action, index) => <div key={index} className="rounded-xl bg-slate-50 p-3"><b>{action.title}</b><p>{action.detail}</p><span>{action.severity}</span></div>)}</div></CardBody></Card>}
+
+        {page === "beds" && <Card><CardBody><h2 className="text-2xl font-bold">🪴 Bed Setup</h2><Button className="mt-3" onClick={() => setBeds((list) => [...list, { id: makeId(), name: `Bed ${list.length + 1}`, type: "raised", length: 8, width: 4, positions: 0, sun: "Full sun", zone: "New Zone" }])}>+ Add bed</Button><div className="mt-4 space-y-3">{beds.map((bed) => <div key={bed.id} className="rounded-2xl border p-3"><div className="grid gap-3 md:grid-cols-7"><Field label="Name"><input className="w-full rounded border px-2 py-1" value={bed.name} onChange={(event) => updateBed(bed.id, "name", event.target.value)} /></Field><Field label="Type"><select className="w-full rounded border px-2 py-1" value={bed.type} onChange={(event) => updateBed(bed.id, "type", event.target.value)}>{Object.entries(bedTypes).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</select></Field><Field label="Length"><input className="w-full rounded border px-2 py-1" type="number" value={bed.length} onChange={(event) => updateBed(bed.id, "length", event.target.value)} /></Field><Field label="Width"><input className="w-full rounded border px-2 py-1" type="number" value={bed.width} onChange={(event) => updateBed(bed.id, "width", event.target.value)} /></Field><Field label="Sun"><select className="w-full rounded border px-2 py-1" value={bed.sun} onChange={(event) => updateBed(bed.id, "sun", event.target.value)}><option>Full sun</option><option>Part sun</option><option>Part shade</option><option>Shade</option></select></Field><Field label="Water zone"><input className="w-full rounded border px-2 py-1" value={bed.zone} onChange={(event) => updateBed(bed.id, "zone", event.target.value)} /></Field></div></div>)}</div></CardBody></Card>}
+
+        {page === "fit" && <Card><CardBody><h2 className="text-2xl font-bold">📐 Fit Analysis</h2>{compatibilityWarnings.length > 0 && <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50 p-4"><h3 className="font-semibold">Compatibility Warnings</h3><div className="mt-2 space-y-2">{compatibilityWarnings.map((warning, index) => <div key={index} className="rounded-xl bg-white p-3"><b>{warning.title}</b><p className="text-sm text-slate-600">{warning.detail}</p><span className="text-xs font-semibold">{warning.severity} • {warning.category}</span></div>)}</div></div>}<div className="mt-4 space-y-3">{bedStats.map((bed) => <div key={bed.id} className="rounded-2xl border p-3"><div className="flex justify-between"><b>{bed.name}</b><span>{bed.fits ? "Fits" : "Overfilled"}</span></div><p className="text-sm text-slate-600">Used {bed.used.toFixed(1)} of {bed.capacity.toFixed(1)} | Load {bed.pct}%</p><div className="mt-2 h-3 rounded-full bg-slate-100"><div className="h-full rounded-full bg-slate-500" style={{ width: `${Math.min(bed.pct, 100)}%` }} /></div></div>)}</div></CardBody></Card>}
+
+        {page === "plants" && <Card><CardBody><h2 className="text-2xl font-bold">🌿 Plants</h2><Button className="mt-3" onClick={() => setPlants((list) => [...list, makePlant("New Plant")])}>+ Add plant</Button><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1100px] text-sm"><thead><tr className="text-left"><th>Plant</th><th>Planned</th><th>Assigned</th><th>Assignments</th><th>Water</th><th>Planted</th><th>Notes</th></tr></thead><tbody>{sortedPlants.map((plant) => <tr key={plant.id} className="border-t"><td><input className="w-44 rounded border px-2" value={plant.name} onChange={(event) => updatePlant(plant.id, "name", event.target.value)} /></td><td><input className="w-20 rounded border px-2" type="number" value={plant.planned} onChange={(event) => updatePlant(plant.id, "planned", event.target.value)} /></td><td>{assignedQty(plant)}</td><td>{(plant.assignments || []).map((assignment) => <div key={assignment.id} className="mb-1 flex gap-1"><input className="w-14 rounded border px-1" type="number" value={assignment.quantity} onChange={(event) => updateAssignment(plant.id, assignment.id, "quantity", event.target.value)} /><select className="rounded border px-1" value={assignment.bed} onChange={(event) => updateAssignment(plant.id, assignment.id, "bed", event.target.value)}>{beds.map((bed) => <option key={bed.id}>{bed.name}</option>)}</select><button onClick={() => removeAssignment(plant.id, assignment.id)}>x</button></div>)}<button className="text-blue-700 underline" onClick={() => addAssignment(plant.id)}>+ Add bed</button></td><td><select className="rounded border px-1" value={plant.water} onChange={(event) => updatePlant(plant.id, "water", event.target.value)}><option>High</option><option>Medium</option><option>Low</option></select></td><td><input className="rounded border px-1" type="date" value={plant.planted} onChange={(event) => updatePlant(plant.id, "planted", event.target.value)} /></td><td><input className="w-64 rounded border px-2" value={plant.notes} onChange={(event) => updatePlant(plant.id, "notes", event.target.value)} /></td></tr>)}</tbody></table></div></CardBody></Card>}
+
+        {page === "layout" && <Card><CardBody><h2 className="text-2xl font-bold">🗺️ Visual Layout</h2>
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 p-3">
+            <label className="text-sm font-semibold">View</label>
+            <select value={layoutView} onChange={(event) => setLayoutView(event.target.value)} className="rounded-xl border px-3 py-2 text-sm"><option value="individual">Individual plant view</option><option value="group">Plant group view</option></select>
+            <label className="text-sm font-semibold">Color by</label>
+            <select value={layoutColorMode} onChange={(event) => setLayoutColorMode(event.target.value)} className="rounded-xl border px-3 py-2 text-sm"><option value="crop">Crop type</option><option value="health">Health status</option></select>
+            {selectedLayoutBed && <Button onClick={() => setSelectedLayoutBedId(null)}>← Back to Macro View</Button>}
+            <span className="text-xs text-slate-500">Macro view shows all beds. Select a bed to drill into details. Drag a plant chip into a grid square/PVC pocket, or click a chip and then click the target box.</span>
+          </div>
+
+          {!selectedLayoutBed && <div className="mt-4">
+            <h3 className="mb-3 text-lg font-semibold">Whole Garden Macro View</h3>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{bedStats.map((bed) => {
+              const warningCount = compatibilityWarnings.filter((warning) => warning.bed === bed.name).length;
+              const macroIndividuals = bed.assignedPlants.flatMap((plant) => plant.individuals.map((individual) => ({ plant, individual })));
+              return <button key={bed.id} onClick={() => setSelectedLayoutBedId(bed.id)} className="rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-slate-400 hover:shadow-md">
+                <div className="mb-3 flex items-start justify-between gap-3"><div><p className="text-lg font-bold">{bed.name}</p><p className="text-sm text-slate-500">{bed.bedType.label}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${bed.fits ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{bed.fits ? "Fits" : "Overfilled"}</span></div>
+                {bed.type === "trellised" && <div className="mb-2 flex justify-between text-[10px] font-semibold text-emerald-800"><span className="rounded bg-emerald-100 px-2 py-1">WEST TRELLIS</span><span className="rounded bg-emerald-100 px-2 py-1">EAST TRELLIS</span></div>}
+                {bed.type === "pvc" ? <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-2">{Array.from({ length: 12 }).map((_, index) => {
+                  const pocket = pvcLocationLabel(index + 1);
+                  const occupants = macroIndividuals.filter(({ individual }) => individual.location === pocket);
+                  const fallback = macroIndividuals[index];
+                  const display = occupants.length ? occupants : fallback ? [fallback] : [];
+                  return <div key={index} className="flex h-10 items-center justify-center rounded-lg bg-white text-sm shadow-sm" title={display.map(({ plant }) => plant.name).join(", ") || pocket}>{display.length ? display.slice(0, 3).map(({ plant, individual }) => <span key={individual.id}>{plantIcon(plant)}</span>) : <span className="text-slate-300">·</span>}</div>;
+                })}</div> : <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-100 p-2">{Array.from({ length: Math.min(32, Math.max(1, Math.round(Number(bed.length || 1) * Number(bed.width || 1)))) }).map((_, index) => {
+                  const cols = 4;
+                  const row = Math.floor(index / cols);
+                  const col = index % cols;
+                  const gridLabel = gridLocationLabel(row, col);
+                  const occupants = macroIndividuals.filter(({ individual }) => individual.location === gridLabel);
+                  const fallback = macroIndividuals[index];
+                  const display = occupants.length ? occupants : fallback ? [fallback] : [];
+                  return <div key={index} className="flex h-8 items-center justify-center rounded bg-white text-sm shadow-sm" title={display.map(({ plant }) => plant.name).join(", ") || gridLabel}>{display.length ? display.slice(0, 2).map(({ plant, individual }) => <span key={individual.id}>{plantIcon(plant)}</span>) : <span className="text-slate-300">·</span>}</div>;
+                })}</div>}
+                <div className="mt-3 rounded-2xl bg-slate-50 p-2"><p className="mb-2 text-xs font-semibold text-slate-500">Plant icons in this bed</p><div className="flex flex-wrap gap-1">{bed.assignedPlants.length ? bed.assignedPlants.map((plant) => <span key={plant.id} title={`${plant.name} — ${plant.assignmentQuantity} plants`} className={`rounded-full border px-2 py-1 text-sm ${cropColorClass(plant)}`}>{plantIcon(plant)} <span className="text-[10px]">x{plant.assignmentQuantity}</span></span>) : <span className="text-xs text-slate-500">No plants assigned</span>}</div></div><div className="mt-3 grid grid-cols-3 gap-2 text-xs"><div className="rounded-xl bg-slate-50 p-2"><b>{bed.assignedPlants.length}</b><br />Plant groups</div><div className="rounded-xl bg-slate-50 p-2"><b>{bed.assignedQuantity || bed.assignedPlants.reduce((sum, plant) => sum + plant.assignmentQuantity, 0)}</b><br />Plants</div><div className="rounded-xl bg-slate-50 p-2"><b>{warningCount}</b><br />Warnings</div></div>
+                <p className="mt-3 text-xs text-slate-500">{bed.sun} • {bed.zone} • Load {bed.pct}%</p>
+              </button>;
+            })}</div>
+          </div>}
+
+          {selectedLayoutBed && <div className="mt-4 space-y-4">{[selectedLayoutBed].map((bed) => {
+            const cols = bed.type === "pvc" ? 3 : Math.max(1, Math.round(Number(bed.length || 1)));
+            const rows = bed.type === "pvc" ? 4 : Math.max(1, Math.round(Number(bed.width || 1)));
+            const allIndividuals = bed.assignedPlants.flatMap((plant) => plant.individuals.map((individual) => ({ plant, individual })));
+            return <div key={bed.id} className="rounded-2xl border p-4"><div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between"><div><b>{bed.name}</b><p className="text-sm text-slate-500">{bed.bedType.label} • {bed.sun} • {bed.zone}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">{bed.type === "pvc" ? "PVC tower pocket detail" : "Square-foot bed detail"}</span></div>
+              <div className="mb-3 rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Draggable Plant Palette</h3><span className="text-xs text-slate-500">Drag any chip into a box below.</span></div>
+                <div className="flex flex-wrap gap-2">{allIndividuals.length ? allIndividuals.map(({ plant, individual }) => {
+                  const isSelected = selectedPlantToPlace?.individualId === individual.id;
+                  return <div key={`${plant.id}-${individual.id}-palette`} draggable onClick={() => setSelectedPlantToPlace(JSON.parse(dragPayload(plant, plant.assignmentId, individual)))} onDragStart={(event) => startPlantDrag(event, plant, plant.assignmentId, individual)} className={`cursor-move rounded-full border px-3 py-2 text-xs font-medium shadow-sm ${layoutChipClass(plant, individual, layoutColorMode)} ${isSelected ? "ring-2 ring-slate-900" : ""}`} title={`Drag ${individual.label} to a location, or click then click a box. Current: ${individual.location || "not placed"}`}><span className="mr-1">{plantIcon(plant)}</span>{individual.label}<span className="ml-1 text-[10px] opacity-70">{individual.location || "Unplaced"}</span></div>;
+                }) : <span className="text-sm text-slate-500">No assigned plants in this bed. Add plant assignments in the Plants tool first.</span>}</div>
+                {selectedPlantToPlace && <p className="mt-2 text-xs font-semibold text-slate-700">Selected for placement: {selectedPlantToPlace.label}. Click a grid square or PVC pocket to place it.</p>}
+              </div>
+              {bed.type === "trellised" && <div className="mb-2 flex justify-between text-xs font-semibold text-emerald-800"><span className="rounded bg-emerald-100 px-2 py-1">WEST TRELLIS / LATTICE</span><span className="rounded bg-emerald-100 px-2 py-1">EAST TRELLIS / LATTICE</span></div>}
+              {bed.type === "pvc" ? <div className="grid grid-cols-3 gap-2 rounded-2xl bg-slate-100 p-3">{Array.from({ length: 12 }).map((_, index) => {
+                const label = pvcLocationLabel(index + 1);
+                const occupants = allIndividuals.filter(({ individual }) => individual.location === label);
+                return <div key={label} onClick={() => handleGridClick(label)} onDragOver={handleGridDragOver} onDrop={(event) => handleLayoutDrop(event, label)} className={`min-h-24 rounded-2xl border border-dashed p-2 ${selectedPlantToPlace ? "border-slate-500 bg-slate-50 cursor-pointer" : "border-slate-300 bg-white"}`}><p className="mb-2 text-xs font-semibold text-slate-500">{label}</p>{occupants.map(({ plant, individual }) => <div key={individual.id} draggable onClick={(event) => { event.stopPropagation(); setSelectedPlantToPlace(JSON.parse(dragPayload(plant, plant.assignmentId, individual))); }} onDragStart={(event) => startPlantDrag(event, plant, plant.assignmentId, individual)} className={`mb-1 cursor-move rounded-full border px-2 py-1 text-center text-[10px] font-medium ${layoutChipClass(plant, individual, layoutColorMode)}`}><span className="mr-1">{plantIcon(plant)}</span>{individual.label}</div>)}</div>;
+              })}</div> : <div className="overflow-x-auto"><div className="grid gap-2 rounded-2xl bg-slate-100 p-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(72px, 1fr))` }}>{Array.from({ length: rows * cols }).map((_, index) => {
+                const row = Math.floor(index / cols);
+                const col = index % cols;
+                const label = gridLocationLabel(row, col);
+                const occupants = allIndividuals.filter(({ individual }) => individual.location === label);
+                return <div key={label} onClick={() => handleGridClick(label)} onDragOver={handleGridDragOver} onDrop={(event) => handleLayoutDrop(event, label)} className={`min-h-24 rounded-xl border border-dashed p-2 ${selectedPlantToPlace ? "border-slate-500 bg-slate-50 cursor-pointer" : "border-slate-300 bg-white"}`}><p className="mb-1 text-[10px] font-semibold text-slate-400">{label}</p>{occupants.map(({ plant, individual }) => <div key={individual.id} draggable onClick={(event) => { event.stopPropagation(); setSelectedPlantToPlace(JSON.parse(dragPayload(plant, plant.assignmentId, individual))); }} onDragStart={(event) => startPlantDrag(event, plant, plant.assignmentId, individual)} className={`mb-1 cursor-move rounded-full border px-2 py-1 text-center text-[10px] font-medium ${layoutChipClass(plant, individual, layoutColorMode)}`}><span className="mr-1">{plantIcon(plant)}</span>{individual.label}</div>)}</div>;
+              })}</div></div>}
+              {layoutView === "group" ? <div className="mt-3 grid gap-2 md:grid-cols-3">{bed.assignedPlants.map((plant) => <div key={bed.id + plant.id} className={`rounded-2xl border p-3 ${cropColorClass(plant)}`}><b>{plantIconLabel(plant)}</b><p className="text-xs">{plant.assignmentQuantity} plants • {cropTypeForPlant(plant)} • {plant.water} water</p><p className="text-xs">Locations: {plant.individuals.map((individual) => individual.location).join(", ") || "Not placed"}</p></div>)}</div> : <div className="mt-3 space-y-3">{bed.assignedPlants.map((plant) => <div key={bed.id + plant.id} className="rounded-xl border p-3"><b>{plantIconLabel(plant)}</b><p className="text-xs text-slate-500">{plant.assignmentQuantity} in {bed.name} • {cropTypeForPlant(plant)}</p>{plant.individuals.map((individual) => <div key={individual.id} className="mt-2 grid gap-2 rounded-xl bg-slate-50 p-2 md:grid-cols-7"><span className="flex items-center rounded border bg-white px-2 text-sm">{plantIcon(plant)}</span><input className="rounded border px-2" value={individual.label} maxLength={10} onChange={(event) => updateIndividual(plant.id, plant.assignmentId, individual.id, "label", event.target.value)} /><input className="rounded border px-2" value={individual.location} onChange={(event) => updateIndividual(plant.id, plant.assignmentId, individual.id, "location", event.target.value)} /><select className="rounded border px-2" value={individual.status} onChange={(event) => updateIndividual(plant.id, plant.assignmentId, individual.id, "status", event.target.value)}><option>Not observed</option><option>Excellent</option><option>Good</option><option>Watch</option><option>Pest issue</option><option>Disease issue</option><option>Water stress</option><option>Nutrient issue</option><option>Dead / remove</option></select><select className="rounded border px-2" value={individual.issue || ""} onChange={(event) => updateIndividual(plant.id, plant.assignmentId, individual.id, "issue", event.target.value)}>{pestDiseaseOptions.map((issue) => <option key={issue} value={issue}>{issue || "Select issue"}</option>)}</select><textarea className="rounded border px-2" value={individual.note} onChange={(event) => updateIndividual(plant.id, plant.assignmentId, individual.id, "note", event.target.value)} /><span className="text-xs">{showDate(individual.observed)}</span></div>)}</div>)}</div>}
+            </div>;
+          })}</div>}
+        </CardBody></Card>}
+
+        {page === "watering" && <Card><CardBody><h2 className="text-2xl font-bold">💧 Watering</h2><div className="mt-4 space-y-3">{watering.map((item) => <div key={item.name} className="rounded-2xl border p-3"><b>{item.name}</b><p>Beds: {item.beds.join(", ")}</p><p>{item.level} need | {item.minutes} minutes | {item.frequency}</p></div>)}</div></CardBody></Card>}
+
+        {page === "yard" && <Card><CardBody><h2 className="text-2xl font-bold">📍 Yard Plat Macro Placement</h2><p className="mt-1 text-sm text-slate-600">Upload a plat, survey, aerial image, or sketch of your yard. Then place each bed at its approximate geographic location.</p>
+          <div className="mt-4 grid gap-4 lg:grid-cols-4">
+            <div className="rounded-2xl border bg-slate-50 p-3 lg:col-span-1"><h3 className="font-semibold">Controls</h3><p className="mt-2 text-xs text-slate-500">Default background: <b>/plat.png</b>. Place plat.png in the Vite public folder.</p><Button className="mt-3" onClick={resetYardPlatBackground}>Reset Background</Button><Button className="ml-2 mt-3" onClick={clearYardPlat}>Clear Placements</Button><p className="mt-3 text-xs text-slate-500">Choose a bed below, then click on the image to place it. You can also drag a bed chip onto the image.</p>
+              <div className="mt-4 space-y-2">{beds.map((bed) => <div key={bed.id} draggable onDragStart={(event) => event.dataTransfer.setData("text/plain", bed.id)} onClick={() => setSelectedYardBedId(bed.id)} className={`cursor-pointer rounded-xl border p-2 text-sm ${selectedYardBedId === bed.id ? "border-slate-900 bg-white ring-2 ring-slate-900" : "bg-white"}`}><b>{bed.name}</b><p className="text-xs text-slate-500">{bedTypes[bed.type]?.label || bed.type}</p><p className="text-xs text-slate-500">{yardBedPositions[bed.id] ? `Placed: ${yardBedPositions[bed.id].x}%, ${yardBedPositions[bed.id].y}%` : "Not placed"}</p></div>)}</div>
+            </div>
+            <div className="rounded-2xl border bg-slate-100 p-3 lg:col-span-3"><div onClick={handleYardClick} onDragOver={(event) => event.preventDefault()} onDrop={handleYardDrop} className="relative min-h-[520px] overflow-hidden rounded-2xl border border-dashed border-slate-400 bg-white">
+              {yardPlatImage ? <img src={yardPlatImage} alt="Uploaded yard plat" className="h-full min-h-[520px] w-full object-contain" /> : <div className="flex min-h-[520px] items-center justify-center text-center text-slate-500"><div><p className="text-lg font-semibold">Upload a yard plat image</p><p className="text-sm">Then select or drag beds to place them on the macro view.</p></div></div>}
+              {beds.map((bed) => {
+                const position = yardBedPositions[bed.id];
+                if (!position) return null;
+                return <div key={bed.id} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-900 bg-white/90 px-3 py-2 text-xs font-semibold shadow" style={{ left: `${position.x}%`, top: `${position.y}%` }} title={`${bed.name}: ${position.x}%, ${position.y}%`}><span className="mr-1">🪴</span>{bed.name}</div>;
+              })}
+            </div></div>
+          </div>
+          <div className="mt-4 rounded-2xl border bg-white p-3"><h3 className="font-semibold">Placed Beds</h3><div className="mt-2 grid gap-2 md:grid-cols-3">{beds.map((bed) => <div key={bed.id} className="rounded-xl bg-slate-50 p-2 text-sm"><b>{bed.name}</b><p>{yardBedPositions[bed.id] ? `X ${yardBedPositions[bed.id].x}% / Y ${yardBedPositions[bed.id].y}%` : "Not placed"}</p></div>)}</div></div>
+        </CardBody></Card>}
+
+        {page === "harvest" && <Card><CardBody><h2 className="text-2xl font-bold">🥕 Harvest</h2><div className="mt-4 space-y-2">{harvest.map((item) => <div key={item.id} className="rounded-2xl border p-3"><b>{item.plant}</b><p>{item.quantity} in {item.bed} | {showDate(item.date)}</p></div>)}</div></CardBody></Card>}
+        {page === "pruning" && <Card><CardBody><h2 className="text-2xl font-bold">✂️ Pruning</h2><div className="mt-4 space-y-2">{pruning.map((item) => <div key={item.id} className="rounded-2xl border p-3"><b>{item.plant}</b><p>{item.quantity} in {item.bed} | {showDate(item.date)}</p></div>)}</div></CardBody></Card>}
+        {page === "fertilizing" && <Card><CardBody><h2 className="text-2xl font-bold">🧪 Fertilizing</h2><div className="mt-4 space-y-2">{fertilizing.map((item) => <div key={item.id} className="rounded-2xl border p-3"><b>{item.plant}</b><p>{item.quantity} assigned | {showDate(item.date)} | {item.fertilizer}</p><Button onClick={() => { const today = new Date().toISOString().slice(0, 10); updatePlant(item.id, "lastFertilized", today); setLogs((list) => [{ id: makeId(), date: today, plant: item.plant, action: "Fertilize", notes: item.fertilizer }, ...list]); }}>Mark fertilized</Button></div>)}</div></CardBody></Card>}
+
+        {page === "logs" && <Card><CardBody><h2 className="text-2xl font-bold">📓 Logs</h2><div className="mt-4 grid gap-2 rounded-2xl bg-slate-50 p-3 md:grid-cols-7"><input className="rounded border px-2" type="date" value={newLog.date} onChange={(event) => setNewLog({ ...newLog, date: event.target.value })} /><input className="rounded border px-2" value={newLog.plant} onChange={(event) => setNewLog({ ...newLog, plant: event.target.value })} placeholder="Plant" /><select className="rounded border px-2" value={newLog.action} onChange={(event) => setNewLog({ ...newLog, action: event.target.value })}><option>Plant</option><option>Health issue</option><option>Harvest</option><option>Prune</option><option>Fertilize</option><option>Water issue</option><option>Other</option></select><select className="rounded border px-2" value={newLog.issue || ""} onChange={(event) => { const issue = event.target.value; setNewLog({ ...newLog, action: issue ? "Health issue" : newLog.action, issue, notes: issueRecommendation(issue) || newLog.notes }); }}>{pestDiseaseOptions.map((issue) => <option key={issue} value={issue}>{issue || "Select issue"}</option>)}</select><textarea className="rounded border px-2" value={newLog.notes} onChange={(event) => setNewLog({ ...newLog, notes: event.target.value })} placeholder="Notes / suggested actions" /><Button onClick={addLog}>+ Add log</Button></div><div className="mt-4 space-y-2">{logs.map((entry) => <div key={entry.id} className="rounded-2xl border p-3"><b>{showDate(entry.date)} | {entry.plant}</b><p>{entry.action}{entry.issue ? ` - ${entry.issue}` : ""}: {entry.notes}</p></div>)}</div></CardBody></Card>}
+      </div>
+    </div>
+  );
+}
